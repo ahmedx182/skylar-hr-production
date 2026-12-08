@@ -16,7 +16,7 @@ import {
   findPendingInviteByEmail,
 } from "@/server/repositories/invite.repository";
 import { isFirebaseAuthError } from "./firebase-auth-error";
-import { isHrAdvisorEmail } from "./hr-advisor-email";
+import { isSkylarStaffEmail } from "./hr-advisor-email";
 import { isPlatformAdminEmail } from "./platform-admin-email";
 import { WORKSPACE_DELETED_MESSAGE, WORKSPACE_SUSPENDED_MESSAGE } from "@/constants/auth";
 
@@ -81,7 +81,7 @@ export async function createSession(
           linkedEmployeeId: invite.linkedEmployeeId,
         });
         await acceptInvite(invite.id);
-      } else if (await isHrAdvisorEmail(email, true)) {
+      } else if (await isSkylarStaffEmail(email, true)) {
         await provisionHrAdvisor({ uid: decoded.uid, email });
       } else {
         throw new AuthenticationError("This email has not been added to Skylar.");

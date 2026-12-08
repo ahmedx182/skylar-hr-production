@@ -1,6 +1,6 @@
 import "server-only";
 import { adminDb } from "@/lib/firebase/admin";
-import { normalizeEmail } from "./platform-admin-email";
+import { isPlatformAdminEmail, normalizeEmail } from "./platform-admin-email";
 
 /**
  * One doc per email, keyed by lowercased email, managed by super admins from Platform > Users.
@@ -21,4 +21,9 @@ export async function isHrAdvisorEmail(email: string | null | undefined, emailVe
 export async function listHrAdvisorEmails(): Promise<string[]> {
   const snapshot = await adminDb().collection(HR_ADVISORS).get();
   return snapshot.docs.filter((doc) => doc.get("revoked") !== true).map((doc) => normalizeEmail(doc.id)).sort();
+}
+
+/** Skylar staff (HR advisors and super admins) can sign in with no workspace or invite; their account is created at first sign-in. */
+export async function isSkylarStaffEmail(email: string | null | undefined, emailVerified: boolean): Promise<boolean> {
+  return (await isHrAdvisorEmail(email, emailVerified)) || (await isPlatformAdminEmail(email, emailVerified));
 }
