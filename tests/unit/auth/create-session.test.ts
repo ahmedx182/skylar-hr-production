@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   acceptInvite: vi.fn(),
   findCompanySummaryById: vi.fn(),
   isPlatformAdminEmail: vi.fn(),
-  isHrAdvisorEmail: vi.fn(),
+  isSkylarStaffEmail: vi.fn(),
   provisionHrAdvisor: vi.fn(),
 }));
 
@@ -28,7 +28,7 @@ vi.mock("@/server/repositories/invite.repository", () => ({
 }));
 
 vi.mock("@/server/auth/platform-admin-email", () => ({ isPlatformAdminEmail: mocks.isPlatformAdminEmail }));
-vi.mock("@/server/auth/hr-advisor-email", () => ({ isHrAdvisorEmail: mocks.isHrAdvisorEmail }));
+vi.mock("@/server/auth/hr-advisor-email", () => ({ isSkylarStaffEmail: mocks.isSkylarStaffEmail }));
 
 import { SESSION_MAX_AGE_MS } from "@/constants/auth";
 import { AuthenticationError } from "@/lib/errors";
@@ -123,10 +123,10 @@ describe("createSession", () => {
     expect(mocks.createSessionCookie).not.toHaveBeenCalled();
   });
 
-  it("signs in an HR advisor granted by a super admin, with no invite or workspace", async () => {
+  it("signs in Skylar staff (an HR advisor or a super admin) with no invite or workspace", async () => {
     mocks.findUserById.mockResolvedValue(null);
     mocks.findPendingInviteByEmail.mockResolvedValue(null);
-    mocks.isHrAdvisorEmail.mockResolvedValue(true);
+    mocks.isSkylarStaffEmail.mockResolvedValue(true);
     mocks.createSessionCookie.mockResolvedValue("cookie");
 
     await expect(createSession("id-token")).resolves.toMatchObject({ cookie: "cookie" });
