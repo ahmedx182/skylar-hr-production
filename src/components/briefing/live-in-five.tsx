@@ -9,12 +9,14 @@ import {
   UserRound,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { BRIEFING_PATH } from "@/constants/routes";
 import {
   createEmployeeAction,
   createNoteAction,
 } from "@/features/briefing/create-actions";
+import { classifySituationAction } from "@/features/briefing/classify-actions";
+import { scenarioById, situationScenario, type ScenarioId } from "@/features/briefing/situation-plan";
 import { companyDisplayName } from "@/lib/company-display-name";
 import type { AuthSession } from "@/types/auth";
 
@@ -32,7 +34,7 @@ type LightFlowDraft = {
   employeeEmail: string;
   situation: string;
   whatChanged: string;
-  nextStep: string;
+  scenarioId: string;
   employeeId: string;
   createdEmployeeKey: string;
   savedPlanKey: string;
@@ -43,8 +45,6 @@ const starterPrompts = [
   "I need to have a hard performance conversation",
   "He asked for time off I'm not sure he's owed",
 ];
-
-const clarifyingAnswers = ["No, not yet", "Informally - a quick word", "Yes, and it's written down"];
 
 function draftKey(uid: string) {
   return `skylar:light-flow:${uid}`;
@@ -74,7 +74,7 @@ function readDraft(uid: string): Partial<LightFlowDraft> | null {
       ...(stringValue(parsed.employeeEmail) !== null ? { employeeEmail: stringValue(parsed.employeeEmail)! } : {}),
       ...(stringValue(parsed.situation) !== null ? { situation: stringValue(parsed.situation)! } : {}),
       ...(stringValue(parsed.whatChanged) !== null ? { whatChanged: stringValue(parsed.whatChanged)! } : {}),
-      ...(stringValue(parsed.nextStep) !== null ? { nextStep: stringValue(parsed.nextStep)! } : {}),
+      ...(stringValue(parsed.scenarioId) !== null ? { scenarioId: stringValue(parsed.scenarioId)! } : {}),
       ...(stringValue(parsed.employeeId) !== null ? { employeeId: stringValue(parsed.employeeId)! } : {}),
       ...(stringValue(parsed.createdEmployeeKey) !== null ? { createdEmployeeKey: stringValue(parsed.createdEmployeeKey)! } : {}),
       ...(stringValue(parsed.savedPlanKey) !== null ? { savedPlanKey: stringValue(parsed.savedPlanKey)! } : {}),
@@ -93,7 +93,7 @@ export function LiveInFive({ session }: LiveInFiveProps) {
   const [employeeEmail, setEmployeeEmail] = useState("");
   const [situation, setSituation] = useState("");
   const [whatChanged, setWhatChanged] = useState("");
-  const [nextStep, setNextStep] = useState("Follow up after the conversation and keep the note on the employee record.");
+  const [scenarioId, setScenarioId] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   const [createdEmployeeKey, setCreatedEmployeeKey] = useState("");
   const [savedPlanKey, setSavedPlanKey] = useState("");
@@ -107,21 +107,30 @@ export function LiveInFive({ session }: LiveInFiveProps) {
   const visibleStep = hasWorkspaceName ? Math.max(step - 1, 1) : step;
   const progress = `${visibleStep}/${visibleTotalSteps}`;
   const employeeFirstName = employeeName.trim().split(/\s+/)[0] || "the employee";
+  // The model's pick, saved at step 3; the keyword rules cover a draft saved before it was chosen.
+  const scenario = scenarioById(scenarioId) ?? situationScenario(situation);
   const plan = useMemo(
     () => ({
-      title: "Address it directly this week, and start a paper trail.",
-      body:
-        "The first conversation should stay calm and specific: name the pattern, ask what is getting in the way, and agree what changes next.",
+      title: scenario.plan.title,
+      body: scenario.plan.body,
       note: [
         `Situation: ${situation}`,
-        `Clarifying context: ${whatChanged}`,
-        `Recommended next step: ${nextStep}`,
-        "Follow-up: ask how the conversation went and prepare a written-warning template if the pattern continues.",
+        `${scenario.contextLabel}: ${whatChanged}`,
+        `Recommended next step: ${scenario.plan.nextStep}`,
+        ...scenario.plan.noteLines,
       ].join("\n\n"),
     }),
-    [nextStep, situation, whatChanged],
+    [scenario, situation, whatChanged],
   );
   const planKey = `${employeeId}|${plan.note}`;
+
+  // The answer belongs to one question set; drop it when the situation switches to another scenario.
+  const lastScenario = useRef<string | null>(null);
+  useEffect(() => {
+    if (!hasRestoredDraft) return;
+    if (lastScenario.current !== null && lastScenario.current !== scenario.id) setWhatChanged("");
+    lastScenario.current = scenario.id;
+  }, [hasRestoredDraft, scenario.id]);
 
   useEffect(() => {
     const draft = readDraft(session.uid);
@@ -131,7 +140,7 @@ export function LiveInFive({ session }: LiveInFiveProps) {
     if (draft?.employeeEmail !== undefined) setEmployeeEmail(draft.employeeEmail);
     if (draft?.situation !== undefined) setSituation(draft.situation);
     if (draft?.whatChanged !== undefined) setWhatChanged(draft.whatChanged);
-    if (draft?.nextStep !== undefined) setNextStep(draft.nextStep);
+    if (draft?.scenarioId !== undefined) setScenarioId(draft.scenarioId);
     if (draft?.employeeId !== undefined) setEmployeeId(draft.employeeId);
     if (draft?.createdEmployeeKey !== undefined) setCreatedEmployeeKey(draft.createdEmployeeKey);
     if (draft?.savedPlanKey !== undefined) setSavedPlanKey(draft.savedPlanKey);
@@ -147,7 +156,7 @@ export function LiveInFive({ session }: LiveInFiveProps) {
       employeeEmail,
       situation,
       whatChanged,
-      nextStep,
+      scenarioId,
       employeeId,
       createdEmployeeKey,
       savedPlanKey,
@@ -159,8 +168,8 @@ export function LiveInFive({ session }: LiveInFiveProps) {
     employeeId,
     employeeName,
     hasRestoredDraft,
-    nextStep,
     savedPlanKey,
+    scenarioId,
     session.uid,
     situation,
     step,
@@ -203,11 +212,24 @@ export function LiveInFive({ session }: LiveInFiveProps) {
       });
       return;
     }
-    if (step === 3 && situation.trim().length < 8) {
-      setError("Tell Skylar what is going on before continuing.");
+    if (step === 3) {
+      if (situation.trim().length < 8) {
+        setError("Tell Skylar what is going on before continuing.");
+        return;
+      }
+      startTransition(async () => {
+        let id: ScenarioId;
+        try {
+          id = await classifySituationAction(situation);
+        } catch {
+          id = situationScenario(situation).id;
+        }
+        setScenarioId(id);
+        setStep(4);
+      });
       return;
     }
-    if (step === 4 && (!whatChanged.trim() || !nextStep.trim())) {
+    if (step === 4 && !whatChanged.trim()) {
       setError("Answer the clarifying question before moving to the plan.");
       return;
     }
@@ -333,40 +355,33 @@ export function LiveInFive({ session }: LiveInFiveProps) {
           {step === 4 && (
             <StepFrame
               eyebrow="One question"
-              title={`Has anyone talked to ${employeeFirstName} about it yet?`}
-              body="Five in a month is a pattern, not an incident. Whether it has already been raised changes the first conversation."
+              title={scenario.question(employeeFirstName)}
+              body={scenario.questionBody}
             >
               <div className="rounded-2xl border border-paper/10 bg-paper/[0.04] p-4 text-paper-2">
                 <p className="font-mono text-xs uppercase text-paper-3">You said</p>
                 <p className="mt-2 text-lg leading-8">&quot;{situation}&quot;</p>
               </div>
               <div className="grid gap-3 md:grid-cols-3">
-                {clarifyingAnswers.map((answer) => (
+                {scenario.answers.map((answer) => (
                   <button
                     key={answer}
                     type="button"
-                  onClick={() => {
-                      setWhatChanged(answer);
-                      setNextStep("Follow up after the conversation and keep the note on the employee record.");
-                    }}
+                  onClick={() => setWhatChanged(answer)}
                     className="min-h-14 border border-paper/10 px-4 py-3 text-left text-sm font-semibold text-paper transition-colors hover:border-paper/25 hover:bg-paper/[0.05]"
                   >
                     {answer}
                   </button>
                 ))}
               </div>
-              <TextareaField label="Or type the answer" value={whatChanged} onChange={setWhatChanged} placeholder="Informally - a quick word" />
+              <TextareaField label="Or type the answer" value={whatChanged} onChange={setWhatChanged} placeholder={scenario.answers[1]} />
             </StepFrame>
           )}
 
           {step === 5 && (
             <StepFrame eyebrow="Action plan" title={plan.title} body={plan.body}>
               <div className="grid gap-3 border-y border-paper/10 py-5">
-                {[
-                  ["Recommended approach", "3 min"],
-                  ["Conversation script", "Say / don't"],
-                  ["Documentation", "2 templates"],
-                ].map(([item, meta], index) => (
+                {scenario.steps.map(([item, meta], index) => (
                   <div key={item} className="grid grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-3 border-b border-paper/10 py-3 last:border-0">
                     <span className="font-mono text-xs text-paper-3">{index + 1}</span>
                     <p className="font-semibold text-paper">{item}</p>
@@ -387,11 +402,7 @@ export function LiveInFive({ session }: LiveInFiveProps) {
               body={`${employeeFirstName}'s plan is saved to the record, and Skylar now knows when to bring the follow-up back.`}
             >
               <Timeline
-                items={[
-                  ["1 week", "Skylar asks how the conversation went"],
-                  ["2 weeks", "Written-warning template ready if needed"],
-                  ["Anytime", "Add your team when you are ready"],
-                ]}
+                items={scenario.timeline}
               />
             </StepFrame>
           )}
