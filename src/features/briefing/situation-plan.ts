@@ -48,11 +48,11 @@ const scenarios: Record<ScenarioId, Scenario> = {
       body: "Recruit fairly, get the offer in writing, confirm they're an employee and not a contractor, then collect the paperwork and register before day one.",
       nextStep: "Put the offer in writing, then collect the I-9 and W-4 on or before day one.",
       noteLines: [
-        "Recruiting: write the job description, ask every candidate the same job-related questions, stay away from age, family, health, religion and similar topics, and run background checks only with written consent.",
-        "Contractor or employee: the real working relationship decides it (who controls the how, when and where of the work), not what you call it, and misclassifying has penalties. Use a 1099 only for someone truly independent.",
-        "Before day one: confirm employee vs contractor and exempt vs non-exempt status, get an EIN and register for state payroll tax and unemployment insurance, and put workers' comp in place.",
-        "Day one: I-9 section 1 and W-4 completed by the employee, then verify I-9 documents within 3 business days of their start.",
-        "Within 20 days: report the hire to your state's new-hire registry, post required workplace notices, and set up payroll. Check your state's rules, since they vary.",
+        "Recruiting: ask every candidate the same job-related questions, skip age, family, health and religion, and get written consent for background checks.",
+        "Contractor or employee: the real working relationship decides it, not the label, and misclassifying has penalties.",
+        "Before day one: confirm exempt or non-exempt status, get an EIN, register for state payroll tax and unemployment insurance, and get workers' comp.",
+        "Day one: the employee completes I-9 section 1 and W-4; verify I-9 documents within 3 business days.",
+        "Within 20 days: report the hire to your state's new-hire registry, post required notices and set up payroll. State rules vary.",
       ],
     },
     steps: [

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveScenarioId, situationScenario, type ScenarioId } from "@/features/briefing/situation-plan";
+import { resolveScenarioId, scenarioById, scenarioIds, situationScenario, type ScenarioId } from "@/features/briefing/situation-plan";
 
 const cases: [ScenarioId, string][] = [
   ["hiring", "Joe is going to be my first hire ever. Walk me thru what I need to do to get started."],
@@ -50,5 +50,14 @@ describe("resolveScenarioId", () => {
   it("falls back to the keyword rules when the model fails", async () => {
     expect(await resolveScenarioId("I'm hiring a bookkeeper", async () => null)).toBe("hiring");
     expect(await resolveScenarioId("He keeps missing deadlines", async () => null)).toBe("performance");
+  });
+});
+
+describe("saved note length", () => {
+  // The note schema allows 1000 characters; the rest is the manager's own situation text.
+  it.each(scenarioIds)("%s leaves room for the situation text", (id) => {
+    const s = scenarioById(id)!;
+    const fixed = [`Situation: `, `${s.contextLabel}: ${[...s.answers].sort((x, y) => y.length - x.length)[0]}`, `Recommended next step: ${s.plan.nextStep}`, ...s.plan.noteLines].join("\n\n");
+    expect(fixed.length).toBeLessThanOrEqual(800);
   });
 });
